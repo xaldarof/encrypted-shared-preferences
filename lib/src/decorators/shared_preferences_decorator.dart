@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/storage_event.dart';
 import '../crypto/encryptor.dart';
 
 class SharedPreferencesDecorator implements SharedPreferences {
   final SharedPreferences _preferences;
   final IEncryptor _encryptor;
   final String _key;
+  final StorageChangeCallback? _onChange;
   final StreamController<String> listenable =
       StreamController<String>.broadcast();
 
@@ -25,12 +27,13 @@ class SharedPreferencesDecorator implements SharedPreferences {
   }
 
   @override
-  Future<bool> clear({bool notify = true}) {
+  Future<bool> clear({bool notify = true}) async {
     final Set<String> keys = getKeys();
-    final cleared = _preferences.clear();
+    final cleared = await _preferences.clear();
     for (var k in keys) {
-      _notify(k, notify);
+      _emit(k, StorageEventType.removed, notify);
     }
+    _onChange?.call(null, StorageEventType.cleared, notify);
     return cleared;
   }
 
@@ -110,11 +113,14 @@ class SharedPreferencesDecorator implements SharedPreferences {
   @override
   Future<void> reload() => _preferences.reload();
 
+  /// Returns every key with its decrypted value: `String` for scalar values,
+  /// `List<String>` for string lists.
   Map<String, dynamic> getAsMap() {
     Map<String, dynamic> map = {};
-    getKeys().forEach((element) {
-      map[element] = _preferences.getString(element);
-    });
+    for (final key in getKeys()) {
+      final raw = _preferences.get(_encryptor.encrypt(_key, key));
+      map[key] = raw is List ? getStringList(key) : get(key);
+    }
     return map;
   }
 
@@ -122,10 +128,16 @@ class SharedPreferencesDecorator implements SharedPreferences {
     if (notify) listenable.add(key);
   }
 
-  @override
-  Future<bool> remove(String key, {bool notify = true}) {
+  void _emit(String key, StorageEventType type, bool notify) {
     _notify(key, notify);
-    return _preferences.remove(_encryptor.encrypt(_key, key));
+    _onChange?.call(key, type, notify);
+  }
+
+  @override
+  Future<bool> remove(String key, {bool notify = true}) async {
+    final removed = await _preferences.remove(_encryptor.encrypt(_key, key));
+    _emit(key, StorageEventType.removed, notify);
+    return removed;
   }
 
   Future<bool> removeWhere(
@@ -136,7 +148,7 @@ class SharedPreferencesDecorator implements SharedPreferences {
         try {
           if (condition(key, get(key)!)) {
             await _preferences.remove(_encryptor.encrypt(_key, key));
-            _notify(key, notify);
+            _emit(key, StorageEventType.removed, notify);
           }
         } catch (e) {
           debugPrint(e.toString());
@@ -172,6 +184,7 @@ class SharedPreferencesDecorator implements SharedPreferences {
     if (value != null) {
       bool isSuccess = false;
       var encryptedKey = _encryptor.encrypt(_key, key);
+      final existed = _preferences.containsKey(encryptedKey);
       if (value is List<String>) {
         isSuccess = await _preferences.setStringList(encryptedKey,
             value.map((e) => _encryptor.encrypt(_key, e)).toList());
@@ -181,12 +194,11 @@ class SharedPreferencesDecorator implements SharedPreferences {
         isSuccess = await _preferences.setString(
             encryptedKey, _encryptor.encrypt(_key, value.toString()));
       }
-      _notify(key, notify);
+      _emit(key,
+          existed ? StorageEventType.updated : StorageEventType.created, notify);
       return isSuccess;
     } else {
-      final isSuccess = await remove(key);
-      _notify(key, notify);
-      return isSuccess;
+      return remove(key, notify: notify);
     }
   }
 
@@ -200,18 +212,24 @@ class SharedPreferencesDecorator implements SharedPreferences {
     required SharedPreferences preferences,
     required IEncryptor encryptor,
     required String key,
+    StorageChangeCallback? onChange,
   })  : _preferences = preferences,
         _encryptor = encryptor,
-        _key = key;
+        _key = key,
+        _onChange = onChange;
 
   Future<void> setMap(Map<String, dynamic> map, {bool notify = true}) async {
+    final types = <String, StorageEventType>{};
     await Future.forEach(map.keys.toList(), (element) async {
       final key = _encryptor.encrypt(_key, element);
       final value = _encryptor.encrypt(_key, map[element]);
+      types[element] = _preferences.containsKey(key)
+          ? StorageEventType.updated
+          : StorageEventType.created;
       await _preferences.setString(key, value);
     });
     for (var k in map.keys) {
-      _notify(k, notify);
+      _emit(k, types[k]!, notify);
     }
   }
 }

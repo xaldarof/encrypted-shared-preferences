@@ -10,18 +10,28 @@ jobs:
   build:
     runs-on: windows-latest
 
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.27.4: declared floor (Dart 3.6). 3.29.3: must keep working.
+        flutter-version: ['3.27.4', '3.29.3', '']
+        include:
+          - flutter-version: ''
+            channel: stable
+
     steps:
-    
       - uses: actions/checkout@v3
 
       - uses: subosito/flutter-action@v2
         with:
-          channel: 'stable'
-          
-      - uses: dart-lang/setup-dart@9a04e6d73cca37bd455e0608d7e5092f881fd603
+          flutter-version: ${{ matrix.flutter-version }}
+          channel: ${{ matrix.channel || 'stable' }}
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze lib test --no-fatal-infos
 
       - name: Run tests
         run: flutter test

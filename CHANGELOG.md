@@ -29,3 +29,10 @@
 * 0.9.10: Fix https://github.com/xaldarof/encrypted-shared-preferences/issues/19
 * 1.0.0: Fix: async* + await for on a broadcast stream doesn't handle resubscription correctly
 * 1.0.1: Fix: async* + await for on a broadcast stream doesn't handle resubscription correctly for legacy decorator 
+* 2.0.0-dev.1: Backend abstraction (no format change; existing data and imports keep working)
+  * Added `StorageBackend`, `NativeTransport`, `StorageBackendUnavailableException` and `initializeWith(...)`. `initialize(key, {encryptor})` is unchanged and still uses the legacy backend. `dart` and `native` backends are not available yet and throw instead of falling back.
+  * Corrected the SDK constraint to the real floor: Dart >=3.6.0, Flutter >=3.27.0 (already required by `devtools_shared ^11.2.0`).
+  * Observers now survive calling `initialize` again.
+  * Fixed: async `remove(key)` notified every key; `set*(key, null)` notified twice and ignored `notify: false`; sync `remove` notified before the write; `setMap` ignored `notify`; `getAsMap` returned wrong values (and async ignored `allowList`); async `clear(allowList:)` / `getKeys(allowList:)` did not match plain key names.
+  * The async decorator no longer logs raw stored key names in debug mode.
+  * New exports from `provider.dart` (`StorageBackend`, `NativeTransport`, `StorageBackendUnavailableException`) may clash with identically named classes imported from another package; hide them with `hide` if needed.

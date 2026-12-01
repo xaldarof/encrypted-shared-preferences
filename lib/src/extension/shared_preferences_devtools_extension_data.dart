@@ -87,8 +87,6 @@ class SharedPreferencesDevToolsExtensionData {
           EncryptedSharedPreferences.getInstance();
       value = legacyPrefs.get(key);
     } else {
-      final EncryptedSharedPreferencesAsync preferences =
-          EncryptedSharedPreferencesAsync.getInstance();
       value = await EncryptedSharedPreferencesAsync.getInstance()
           .getAsMap(allowList: <String>{key}).then(
               (Map<String, Object?> map) => map.values.firstOrNull);

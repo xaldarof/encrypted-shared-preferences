@@ -1,11 +1,12 @@
 name: encrypt_shared_preferences
 description: This package adds extra layer of protection to sensitive information like user credentials, API keys, or other confidential data stored in your app.
-version: 1.0.1
+version: 2.0.0-dev.1
 homepage: "https://github.com/xaldarof/encrypted-shared-preferences"
 
 environment:
-  sdk: '>=2.19.0 <3.0.0'
-  flutter: ">=1.17.0"
+  # Floor set by devtools_shared ^11.2.0 (Dart >=3.6.0).
+  sdk: '>=3.6.0 <4.0.0'
+  flutter: ">=3.27.0"
 
 dependencies:
   flutter:
@@ -18,6 +19,7 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  shared_preferences_platform_interface: ^2.4.1
   flutter_lints: ^2.0.0
 
 # For information on the generic Dart part of this file, see the
