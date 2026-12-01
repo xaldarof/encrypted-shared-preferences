@@ -1,7 +1,6 @@
 // Regression tests for the 1.x behaviour fixes made in 2.0 (B5-B10 in the
 // design document) and for the event information the decorators report.
 import 'package:encrypt_shared_preferences/provider.dart';
-import 'package:encrypt_shared_preferences/src/core/storage_event.dart';
 import 'package:encrypt_shared_preferences/src/crypto/aes.dart';
 import 'package:encrypt_shared_preferences/src/decorators/shared_preferences_decorator.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -190,7 +189,8 @@ void main() {
       preferences: await SharedPreferences.getInstance(),
       encryptor: AESEncryptor(),
       key: _key,
-      onChange: (key, type, notify) => changes.add((key, type, notify)),
+      onChange: (key, type, notify, [revision, origin]) =>
+          changes.add((key, type, notify)),
     );
     await decorator.setString('t', '1');
     await decorator.setString('t', '2', notify: false);

@@ -8,6 +8,15 @@ library;
 /// Operations behind [EncryptedSharedPreferences]: synchronous reads,
 /// asynchronous writes.
 abstract interface class SyncStorageBackend {
+  /// The store's revision when it was opened, or null when the backend keeps
+  /// none (legacy).
+  int? get initialRevision;
+
+  /// Reconciles with storage and reports what changed since this backend
+  /// last looked, through its change callback. A no-op for backends whose
+  /// events are in-process only (legacy).
+  Future<void> synchronize();
+
   Future<bool> clear({required bool notify});
 
   Future<bool> removeWhere(
@@ -48,6 +57,15 @@ abstract interface class SyncStorageBackend {
 
 /// Operations behind [EncryptedSharedPreferencesAsync].
 abstract interface class AsyncStorageBackend {
+  /// The store's revision when it was opened, or null when the backend keeps
+  /// none (legacy).
+  int? get initialRevision;
+
+  /// Reconciles with storage and reports what changed since this backend
+  /// last looked, through its change callback. A no-op for backends whose
+  /// events are in-process only (legacy).
+  Future<void> synchronize();
+
   Future<bool> clear({required bool notify, Set<String>? allowList});
 
   Future<bool> removeWhere(

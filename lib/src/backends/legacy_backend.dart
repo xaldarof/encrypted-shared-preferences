@@ -5,6 +5,13 @@ import '../decorators/shared_preferences_decorator.dart';
 /// [StorageBackend.legacy] for the sync facade: the 1.x decorator, unchanged
 /// on disk.
 class LegacySyncBackend implements SyncStorageBackend {
+  // 1.x events are in-process only and no revision is stored.
+  @override
+  int? get initialRevision => null;
+
+  @override
+  Future<void> synchronize() async {}
+
   final SharedPreferencesDecorator _decorator;
 
   LegacySyncBackend(this._decorator);
@@ -81,6 +88,13 @@ class LegacySyncBackend implements SyncStorageBackend {
 /// [StorageBackend.legacy] for the async facade: the 1.x decorator,
 /// unchanged on disk.
 class LegacyAsyncBackend implements AsyncStorageBackend {
+  // 1.x events are in-process only and no revision is stored.
+  @override
+  int? get initialRevision => null;
+
+  @override
+  Future<void> synchronize() async {}
+
   final SharedPreferencesDecoratorAsync _decorator;
 
   LegacyAsyncBackend(this._decorator);

@@ -1,0 +1,22 @@
+{
+  "writtenBy": "encrypt_shared_preferences 1.0.1 (61d8088)",
+  "key": "1111111111111111",
+  "sharedPreferences": {
+    "2W57LVMOUtolh7J5CO3CAw==": "zGNzZ1lgP9gnhbB7Cu/AAQ==",
+    "z21xJlYOUtolh7J5CO3CAw==": "",
+    "zm5lJkkOUtolh7J5CO3CAw==": "mTMeRjMLV98ggrd8DejHBg==",
+    "32BkIVIOUtolh7J5CO3CAw==": "nC8lRTAIVNwjgbR/DuvEBQ==",
+    "y21xLzEJVd0igLV+D+rFBA==": "2XNlLTEJVd0igLV+D+rFBA==",
+    "2WB3OzEJVd0igLV+D+rFBA==": [
+      "1Q4fRzIKVt4hg7Z9DOnGBw==",
+      "1A4fRzIKVt4hg7Z9DOnGBw=="
+    ]
+  },
+  "sharedPreferencesAsync": {
+    "2W57LVMOUtolh7J5CO3CAw==": "zHJpJl4oL7BC+dx3BuPMDQ==",
+    "zm5lJkkOUtolh7J5CO3CAw==": "mg4fRzIKVt4hg7Z9DOnGBw==",
+    "2WB3OzEJVd0igLV+D+rFBA==": [
+      "zA4fRzIKVt4hg7Z9DOnGBw=="
+    ]
+  }
+}

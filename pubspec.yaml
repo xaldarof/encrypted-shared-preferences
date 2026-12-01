@@ -1,6 +1,12 @@
 name: encrypt_shared_preferences
-description: This package adds extra layer of protection to sensitive information like user credentials, API keys, or other confidential data stored in your app.
+description: Encrypted key-value storage for Flutter. Native AES-256-GCM with Android Keystore / iOS Keychain keys, reactive events across engines, key rotation, and verified migration from 1.x.
 version: 2.0.0-dev.1
+topics:
+  - encryption
+  - storage
+  - shared-preferences
+  - security
+
 homepage: "https://github.com/xaldarof/encrypted-shared-preferences"
 
 environment:
@@ -13,6 +19,8 @@ dependencies:
     sdk: flutter
   shared_preferences: ^2.3.2
   encrypt: ^5.0.3
+  # AES-GCM and HKDF for the dart backend; already required by encrypt.
+  pointycastle: ^3.6.2
   devtools_shared: ^11.2.0
 
 
@@ -27,6 +35,13 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.github.xaldarof.encrypt_shared_preferences
+        pluginClass: EncryptSharedPreferencesPlugin
+      ios:
+        pluginClass: EncryptSharedPreferencesPlugin
 
 # To add assets to your package, add an assets section, like this:
 # assets:

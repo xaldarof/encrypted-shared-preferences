@@ -35,3 +35,48 @@ jobs:
 
       - name: Run tests
         run: flutter test
+
+  android:
+    # Kotlin engine unit tests (JVM, software key wrapper). Keystore and
+    # end-to-end tests need an emulator; run them locally, see README.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+
+      - name: Build example (compiles the plugin)
+        working-directory: example
+        run: flutter build apk --debug
+
+      - name: Kotlin unit tests
+        working-directory: example/android
+        run: ./gradlew :encrypt_shared_preferences:testDebugUnitTest
+
+  ios:
+    # Swift engine tests (format cross-check, store rules, simulator Keychain).
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v3
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+
+      - name: Build example (compiles the plugin)
+        working-directory: example
+        run: flutter build ios --simulator --debug
+
+      - name: Swift unit tests
+        working-directory: example/ios
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone[^(]*\(([0-9A-F-]{36})\)' | grep -oE '[0-9A-F-]{36}')
+          xcodebuild test -workspace Runner.xcworkspace -scheme Runner \
+            -destination "platform=iOS Simulator,id=$DEVICE" -only-testing:RunnerTests

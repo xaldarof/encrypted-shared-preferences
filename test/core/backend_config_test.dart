@@ -13,6 +13,9 @@ class _Identity extends IEncryptor {
 }
 
 void main() {
+  // Platform channels need the binding; no native plugin is registered in
+  // unit tests, so the native backend must report itself unavailable.
+  TestWidgetsFlutterBinding.ensureInitialized();
   const key = '1111111111111111';
 
   setUp(() {
@@ -54,8 +57,6 @@ void main() {
     for (final call in [
       () => EncryptedSharedPreferences.initializeWith(
           backend: StorageBackend.native),
-      () => EncryptedSharedPreferences.initializeWith(
-          key: key, backend: StorageBackend.dart),
       () => EncryptedSharedPreferencesAsync.initializeWith(
           backend: StorageBackend.native,
           transport: NativeTransport.directInterop),

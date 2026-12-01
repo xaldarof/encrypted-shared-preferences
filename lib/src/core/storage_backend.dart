@@ -15,13 +15,17 @@ enum StorageBackend {
   /// This is the default, so existing applications keep their behaviour.
   legacy,
 
-  /// Values are encrypted in Dart with AES-256-GCM using a key derived from
-  /// the key passed to `initialize`. Not available in this release.
+  /// Values are encrypted in Dart with AES-256-GCM (format v2, a fresh
+  /// random nonce per write) using a key derived with HKDF-SHA256 from the key
+  /// passed to `initializeWith`. Types are preserved. The key still lives in
+  /// the app, so this protects data at rest, not against someone who can
+  /// extract the key from the app binary.
   dart,
 
-  /// Values are encrypted natively with a key generated and protected by the
-  /// Android Keystore or iOS Keychain. No key is passed from Dart.
-  /// Not available in this release.
+  /// Values are encrypted natively (AES-256-GCM, ciphertext format v2) with a
+  /// data key that is generated on the device and protected by an Android
+  /// Keystore key or the iOS Keychain. No key is passed from Dart and none
+  /// reaches it. Android API 23+ and iOS 13+.
   native,
 }
 

@@ -1,0 +1,12 @@
+name: esp_codegen
+description: Code generation for encrypt_shared_preferences. Not published.
+publish_to: none
+
+# Kept out of the package's own pubspec so the package still resolves on its
+# minimum Flutter version. Pigeon 26.1.0 is the newest release that runs on
+# Dart 3.7 (Flutter 3.29.3).
+environment:
+  sdk: ^3.7.0
+
+dev_dependencies:
+  pigeon: 26.1.0

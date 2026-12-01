@@ -1,8 +1,18 @@
 import 'dart:async';
+import 'package:encrypt_shared_preferences/src/backends/dart_backend.dart';
 import 'package:encrypt_shared_preferences/src/backends/legacy_backend.dart';
+import 'package:encrypt_shared_preferences/src/backends/native_backend.dart';
+import 'package:encrypt_shared_preferences/src/core/capabilities.dart';
+import 'package:encrypt_shared_preferences/src/native/native_client.dart';
 import 'package:encrypt_shared_preferences/src/core/backend.dart';
 import 'package:encrypt_shared_preferences/src/core/backend_config.dart';
 import 'package:encrypt_shared_preferences/src/core/event_hub.dart';
+import 'package:encrypt_shared_preferences/src/core/lifecycle_sync.dart';
+import 'package:encrypt_shared_preferences/src/core/storage_event.dart';
+import 'package:encrypt_shared_preferences/src/migration/migration.dart';
+import 'package:encrypt_shared_preferences/src/migration/migration.dart'
+    as migration show deleteMigratedSource;
+import 'package:encrypt_shared_preferences/src/core/native_options.dart';
 import 'package:encrypt_shared_preferences/src/core/storage_backend.dart';
 import 'package:encrypt_shared_preferences/src/crypto/aes.dart';
 import 'package:encrypt_shared_preferences/src/crypto/encryptor.dart';
@@ -47,7 +57,17 @@ class EncryptedSharedPreferences {
   /// Initialize with an explicit [backend].
   ///
   /// [StorageBackend.legacy] needs [key] and accepts [encryptor].
-  /// [StorageBackend.native] takes neither; [transport] applies only to it.
+  /// [StorageBackend.dart] needs a [key] of at least 16 characters (use a
+  /// long random secret) and rejects [encryptor]; it stores data in its own
+  /// format, separate from legacy data, and never reads or migrates it.
+  /// Reading data written with a different key throws
+  /// `StorageCorruptedException` and leaves the data untouched.
+  /// [StorageBackend.native] (Android API 23+, iOS 13+) takes neither: the
+  /// key is generated on the device, protected by the Android Keystore or the
+  /// iOS Keychain, and never reaches Dart. [nativeOptions] configures it
+  /// (iOS Keychain accessibility). [transport] applies only to it. Check [capabilities] first. A
+  /// native store whose key was lost throws `StorageKeyUnavailableException`;
+  /// see [resetNativeStorage].
   /// An invalid combination throws [ArgumentError] and an unavailable backend
   /// throws `StorageBackendUnavailableException`, both before any state
   /// changes. The package never falls back to another backend.
@@ -56,20 +76,150 @@ class EncryptedSharedPreferences {
     IEncryptor? encryptor,
     StorageBackend backend = StorageBackend.legacy,
     NativeTransport? transport,
+    NativeStorageOptions? nativeOptions,
   }) async {
     validateBackendConfig(
       backend: backend,
       key: key,
       encryptor: encryptor,
       transport: transport,
+      nativeOptions: nativeOptions,
     );
-    final decorator = SharedPreferencesDecorator(
-      encryptor: encryptor ?? AESEncryptor(),
-      key: key!,
-      preferences: await SharedPreferences.getInstance(),
-      onChange: _hub.record,
-    );
-    _backend = LegacySyncBackend(decorator);
+    final next = switch (backend) {
+      StorageBackend.legacy => LegacySyncBackend(SharedPreferencesDecorator(
+          encryptor: encryptor ?? AESEncryptor(),
+          key: key!,
+          preferences: await SharedPreferences.getInstance(),
+          onChange: _hub.record,
+        )),
+      StorageBackend.dart =>
+        await DartSyncBackend.open(secret: key!, onChange: _hub.record),
+      StorageBackend.native => await NativeSyncBackend.open(
+          onChange: _hub.record, options: nativeOptions),
+    };
+    final previous = _backend;
+    _backend = next;
+    if (previous case final ClosableBackend closable) await closable.close();
+    final revision = next.initialRevision;
+    if (revision != null) _hub.seed(revision);
+    _hub.onSubscribe ??= _synchronizeQuietly;
+    if (backend != StorageBackend.legacy) {
+      LifecycleSync.instance.register('EncryptedSharedPreferences', _synchronizeQuietly);
+    }
+  }
+
+  /// Reconciliation started by a subscription or the app lifecycle. Errors
+  /// (for example a locked device) surface on the next explicit call.
+  static Future<void> _synchronizeQuietly() async {
+    try {
+      await _backend?.synchronize();
+    } catch (_) {}
+  }
+
+  /// Typed change events for [key], for [keys], or for every key when both
+  /// are null. Store-wide events (`cleared`, `reset`, `resynced`) reach every
+  /// subscriber. Events never carry values: read the latest value after
+  /// receiving one.
+  ///
+  /// With [StorageBackend.native], events come from native storage and
+  /// include changes made by other Flutter engines and by native code.
+  /// Subscribing reconciles first, so changes made while nothing was
+  /// listening are reported too. Events are not a durable queue: anything
+  /// missed is recovered by reconciliation. Reconciled events report
+  /// `updated` for keys that were created or updated, and carry no origin; a
+  /// `resynced` event means individual changes could not be replayed.
+  ///
+  /// With [StorageBackend.legacy], events cover writes made through this
+  /// instance only, as in 1.x.
+  Stream<StorageEvent> observeEvents({String? key, Set<String>? keys}) =>
+      _hub.observeEvents(key: key, keys: keys);
+
+  /// The store's latest revision, after reconciling. It increases by one
+  /// for every committed change. With [StorageBackend.legacy] it counts the
+  /// changes made through this instance since it was initialised.
+  Future<int> revision() async {
+    await synchronize();
+    return _hub.revision;
+  }
+
+  /// Re-encrypts the native store under a newly generated data key and
+  /// retires the old key once every value has moved. Values, revisions of
+  /// individual keys and observers are unaffected; observers receive a
+  /// `keyRotated` event. Safe against interruption: a crash at any step
+  /// leaves the store readable, and the next open finishes or undoes the
+  /// rotation. Only [StorageBackend.native] supports rotation.
+  Future<KeyRotationResult> rotateEncryptionKey() async {
+    final backend = _store;
+    if (backend is! RotatableBackend) {
+      throw UnsupportedError('rotateEncryptionKey() requires StorageBackend.native');
+    }
+    final result = await (backend as RotatableBackend).rotateKey();
+    return KeyRotationResult(keyVersion: result.keyVersion, revision: result.revision);
+  }
+
+  /// Copies data from [from] into [to] (only [StorageBackend.native] in this
+  /// release) in one verified commit, and records the migration so it is not
+  /// repeated. It never runs by itself: choosing a backend in
+  /// [initializeWith] never migrates.
+  ///
+  /// The source is read with the same code that wrote it, including a custom
+  /// `IEncryptor`, and is left untouched; delete it afterwards with
+  /// [deleteMigratedSource]. 1.x stored every scalar as a string, so values
+  /// migrate as untyped strings that typed getters read as 1.x did; give
+  /// [typeHints] (`{'count': int}`) to store real types. [keys] limits the
+  /// migration to those names.
+  ///
+  /// Native writes the merged store to a staging file, decrypts it again and
+  /// checks every value against a SHA-256 digest computed from the source
+  /// before committing with one atomic rename. A crash at any point leaves
+  /// the target as it was. Entries that cannot be read are reported in
+  /// [MigrationReport.failedKeys], or abort the migration with
+  /// [failOnUnreadable]. A target that already holds data throws
+  /// [MigrationConflictException] unless [conflictPolicy] allows merging.
+  static Future<MigrationReport> migrate({
+    required MigrationSource from,
+    StorageBackend to = StorageBackend.native,
+    ConflictPolicy conflictPolicy = ConflictPolicy.fail,
+    Map<String, Type> typeHints = const {},
+    Set<String>? keys,
+    bool failOnUnreadable = false,
+    bool force = false,
+  }) =>
+      runMigration(
+          source: from,
+          to: to,
+          conflictPolicy: conflictPolicy,
+          typeHints: typeHints,
+          keys: keys,
+          failOnUnreadable: failOnUnreadable,
+          force: force);
+
+  /// Removes from the source exactly the entries [report] migrated. Failed,
+  /// skipped and unreadable entries are kept. Call it only after checking
+  /// the report.
+  static Future<void> deleteMigratedSource(MigrationReport report) =>
+      migration.deleteMigratedSource(report);
+
+  /// Reconciles with storage now and reports missed changes to observers.
+  /// Runs automatically when a listener subscribes, when the app returns to
+  /// the foreground, and when a gap in events is detected. A no-op with
+  /// [StorageBackend.legacy].
+  Future<void> synchronize() => _store.synchronize();
+
+  /// What this device supports, including whether [StorageBackend.native]
+  /// can be initialised and why not.
+  static Future<StorageCapabilities> capabilities() => queryCapabilities();
+
+  /// Deletes the native store's data and encryption key and starts an empty
+  /// store. This is the only way out of `StorageKeyUnavailableException`.
+  /// All native data is lost; observers receive a `reset` event.
+  static Future<void> resetNativeStorage() async {
+    final backend = _backend;
+    if (backend is NativeSyncBackend) {
+      await backend.reset();
+    } else {
+      await NativeStoreClient(nativeDefaultStore).reset();
+    }
   }
 
   /// Clear all key-valure pairs from SharedPreferences.

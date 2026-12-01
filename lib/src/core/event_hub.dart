@@ -13,7 +13,11 @@ class EventHub {
 
   int _revision = 0;
 
-  /// The number of mutations recorded so far.
+  /// Called when a listener subscribes through [observeEvents], so the
+  /// backend can reconcile before events flow.
+  void Function()? onSubscribe;
+
+  /// The revision of the latest recorded mutation.
   int get revision => _revision;
 
   /// Every event, in revision order.
@@ -36,12 +40,40 @@ class EventHub {
     return this.keys.where(keys.contains);
   }
 
-  /// Records a mutation. The revision always advances; an event is emitted
-  /// only when [notify] is true.
-  void record(String? key, StorageEventType type, bool notify) {
-    _revision++;
+  /// Typed events for [key] or [keys] (all keys when both are null).
+  /// Store-wide events (cleared, reset, resynced) reach every subscriber,
+  /// since they concern every key. Subscribing triggers [onSubscribe].
+  Stream<StorageEvent> observeEvents({String? key, Set<String>? keys}) {
+    bool matches(StorageEvent event) {
+      final eventKey = event.key;
+      if (eventKey == null) return true;
+      if (key != null && eventKey != key) return false;
+      if (keys != null && !keys.contains(eventKey)) return false;
+      return true;
+    }
+
+    return Stream<StorageEvent>.multi((controller) {
+      final subscription = _events.stream.where(matches).listen(
+          controller.addSync,
+          onError: controller.addErrorSync,
+          onDone: controller.closeSync);
+      controller.onCancel = subscription.cancel;
+      onSubscribe?.call();
+    }, isBroadcast: true);
+  }
+
+  /// Sets the revision without an event, when a backend opens.
+  void seed(int revision) => _revision = revision;
+
+  /// Records a mutation. The revision becomes [revision] when the backend
+  /// provides one, and advances by one otherwise. An event is emitted only
+  /// when [notify] is true.
+  void record(String? key, StorageEventType type, bool notify,
+      [int? revision, String? origin]) {
+    _revision = revision ?? _revision + 1;
     if (notify) {
-      _events.add(StorageEvent(key: key, type: type, revision: _revision));
+      _events.add(StorageEvent(
+          key: key, type: type, revision: _revision, origin: origin));
     }
   }
 }
